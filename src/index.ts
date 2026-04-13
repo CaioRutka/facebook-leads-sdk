@@ -1,3 +1,7 @@
+// ─── High-level facade (recommended) ───────────────────────────────
+export { FacebookSDK } from "./facade";
+export type { SdkConfig, SdkResult } from "./facade";
+
 // ─── Main Client ────────────────────────────────────────────────────
 export { MetaLeadsClient } from "./client";
 

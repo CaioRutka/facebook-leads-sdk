@@ -5,7 +5,8 @@ SDK TypeScript para integrar **Meta Lead Ads** ao seu CRM usando o backend **met
 Repositório: [github.com/CaioRutka/facebook-leads-sdk](https://github.com/CaioRutka/facebook-leads-sdk).
 
 - **Zero dependências de runtime** — usa `fetch` nativo (Node.js 18+).
-- **Erros tipados** — você não precisa inspecionar `response.status === 200`; sucesso retorna dados tipados, falha lança `MetaLeadsApiError` ou `MetaLeadsNetworkError`.
+- **Facade de alto nível** — `FacebookSDK` expõe métodos simples (`getLeads()`, `getPages()`, …) e retorna sempre `{ success: true, data }` ou `{ success: false, error, details? }` — **sem exceções** nas chamadas da facade.
+- **Erros tipados (cliente avançado)** — com `MetaLeadsClient`, sucesso retorna dados tipados; falha lança `MetaLeadsApiError` ou `MetaLeadsNetworkError`.
 - **Retry** — falhas transitórias (rede, 5xx) são repetidas com backoff exponencial (configurável).
 - **Tokens Meta** — o **access token de usuário/página fica no servidor** meta-leads-core. A SDK pode, opcionalmente, usar um **`TokenStore`** para guardar **metadados** (ex.: data de expiração obtida via `GET /api/companies/:id`) e receber alertas com `onTokenExpiring`.
 
@@ -35,51 +36,108 @@ Localmente, na pasta do pacote: `npm install` e `npm run build` (gera `dist/` em
 
 ## Quick start
 
-### 1. Criar empresa (ainda sem `apiKey` no client)
+### 1. Criar empresa (ainda sem `apiKey`)
 
 ```typescript
-import { MetaLeadsClient } from "facebook-leads-sdk";
+import { FacebookSDK } from "facebook-leads-sdk";
 
-const company = await MetaLeadsClient.createCompany({
+const created = await FacebookSDK.createCompany({
   baseUrl: "https://sua-api-meta-leads.com",
   name: "Cliente X",
   webhookUrl: "https://seu-crm.com/api/facebook-leads", // opcional
 });
 
-console.log("Guarde em lugar seguro:", company.apiKey);
-console.log("companyId:", company.id);
+if (!created.success) {
+  console.error(created.error, created.details);
+  process.exit(1);
+}
+
+console.log("Guarde em lugar seguro:", created.data.apiKey);
+console.log("companyId:", created.data.id);
 ```
 
-### 2. Cliente para o dia a dia
+### 2. Facade — uso diário (`FacebookSDK`)
+
+Cada método retorna **`{ success: true, data }`** ou **`{ success: false, error, details? }`**. A facade **não lança** exceções por falha de API/rede (use `success`).
 
 ```typescript
-const client = new MetaLeadsClient({
+import { FacebookSDK } from "facebook-leads-sdk";
+
+const fb = new FacebookSDK({
   baseUrl: "https://sua-api-meta-leads.com",
-  apiKey: company.apiKey,
-  companyId: company.id,
-  // opcional — ver secao Token Store
-  // tokenStore: new InMemoryTokenStore(),
-  // onTokenExpiring: (daysLeft) => { ... },
+  apiKey: "mk_...", // da etapa anterior
+  companyId: "uuid-da-empresa",
+  // opcional: tokenStore, onTokenExpiring, onAuthError — ver seções abaixo
 });
 
-const profile = await client.companies.get();
-console.log("Facebook conectado:", profile.facebookConnected);
-console.log("Token expira em:", profile.tokenExpiresAt);
+const profile = await fb.getCompany();
+if (profile.success) {
+  console.log("Facebook conectado:", profile.data.facebookConnected);
+  console.log("Token expira em:", profile.data.tokenExpiresAt);
+} else {
+  console.error(profile.error);
+}
 
-const oauthUrl = client.auth.getOAuthUrl();
-// envie esse URL ao usuario para concluir o login na Meta
+const oauthUrl = fb.getOAuthUrl(); // string — abra no browser para OAuth Meta
 
-await client.webhook.setUrl("https://seu-crm.com/api/facebook-leads");
+const webhook = await fb.setWebhookUrl("https://seu-crm.com/api/facebook-leads");
+if (!webhook.success) console.error(webhook.error);
 
-const { leads, total, totalPages } = await client.leads.list({ page: 1, limit: 20 });
-const { pages } = await client.pages.list();
-const forms = await client.forms.list();
-const detail = await client.forms.get(forms[0].id);
+const leads = await fb.getLeads({ page: 1, limit: 20 });
+if (leads.success) {
+  console.log(leads.data.leads, leads.data.total);
+}
 
-const ok = await client.health();
+const pages = await fb.getPages();
+const forms = await fb.getForms();
+if (forms.success && forms.data.length > 0) {
+  const detail = await fb.getFormDetails(forms.data[0].id);
+  if (detail.success) console.log(detail.data);
+}
+
+const health = await fb.checkHealth();
 ```
 
-Você **não** precisa tratar manualmente `200` vs `400`: em caso de erro da API REST do meta-leads-core, a SDK lança `MetaLeadsApiError` com `status` e `body` parseados.
+---
+
+## Facade — métodos de alto nível
+
+| Método | Retorno (`SdkResult<T>`) |
+|--------|--------------------------|
+| `FacebookSDK.createCompany(params)` | `CreateCompanyResponse` |
+| `fb.getCompany()` | `CompanyDetails` |
+| `fb.getLeads({ page?, limit? })` | `PaginatedLeads` |
+| `fb.getPages()` | `PageList` |
+| `fb.getForms()` | `FormSummary[]` |
+| `fb.getFormDetails(formId)` | `FormDetails` |
+| `fb.setWebhookUrl(url)` | `void` |
+| `fb.getWebhookUrl()` | `string \| null` |
+| `fb.getOAuthUrl()` | `string` (síncrono) |
+| `fb.checkHealth()` | `{ status, service, timestamp }` |
+
+---
+
+## Advanced: `MetaLeadsClient`
+
+A API de baixo nível continua disponível: sub-recursos (`client.leads.list`, `client.companies.get`, …). Em erro, **lança** `MetaLeadsApiError` / `MetaLeadsNetworkError` — use `try/catch`.
+
+```typescript
+import { MetaLeadsClient } from "facebook-leads-sdk";
+
+const client = new MetaLeadsClient({
+  baseUrl: "https://sua-api-meta-leads.com",
+  apiKey: "...",
+  companyId: "...",
+});
+
+try {
+  const profile = await client.companies.get();
+  const { leads } = await client.leads.list({ page: 1, limit: 20 });
+  await client.webhook.setUrl("https://seu-crm.com/api/facebook-leads");
+} catch (e) {
+  // MetaLeadsApiError / MetaLeadsNetworkError
+}
+```
 
 ---
 
@@ -87,15 +145,17 @@ Você **não** precisa tratar manualmente `200` vs `400`: em caso de erro da API
 
 | Método SDK | REST meta-leads-core | Observação |
 |------------|----------------------|------------|
-| `MetaLeadsClient.createCompany(...)` | `POST /api/companies` | Cria tenant + `apiKey` |
-| `client.companies.get()` | `GET /api/companies/:id` | Status OAuth, páginas, expiração do token (servidor) |
-| `client.webhook.setUrl` / `getUrl` | `PATCH` / (via `GET` company) | URL para onde o core envia cada lead |
-| `client.leads.list` | `GET /api/companies/:id/leads` | Leads persistidos |
-| `client.pages.list` | `GET /api/companies/:id/pages` | Páginas ligadas ao tenant |
-| `client.forms.list` | `GET /api/companies/:id/forms` | Agrega formulários das páginas (Graph no servidor) |
-| `client.forms.get` | `GET /api/companies/:id/forms/:formId` | Detalhe + perguntas |
-| `client.auth.getOAuthUrl()` | — | Monta URL do `GET /auth/meta` no seu core |
-| `client.health()` | `GET /health` | Disponibilidade |
+| `FacebookSDK.createCompany` / `MetaLeadsClient.createCompany` | `POST /api/companies` | Cria tenant + `apiKey` |
+| `fb.getCompany()` / `client.companies.get()` | `GET /api/companies/:id` | Status OAuth, páginas, expiração do token (servidor) |
+| `fb.setWebhookUrl` / `getWebhookUrl` / `client.webhook.*` | `PATCH` / (via `GET` company) | URL para onde o core envia cada lead |
+| `fb.getLeads` / `client.leads.list` | `GET /api/companies/:id/leads` | Leads persistidos |
+| `fb.getPages` / `client.pages.list` | `GET /api/companies/:id/pages` | Páginas ligadas ao tenant |
+| `fb.getForms` / `client.forms.list` | `GET /api/companies/:id/forms` | Agrega formulários das páginas (Graph no servidor) |
+| `fb.getFormDetails` / `client.forms.get` | `GET /api/companies/:id/forms/:formId` | Detalhe + perguntas |
+| `fb.getOAuthUrl` / `client.auth.getOAuthUrl()` | — | Monta URL do `GET /auth/meta` no seu core |
+| `fb.checkHealth` / `client.health()` | `GET /health` | Disponibilidade |
+
+Com **`MetaLeadsClient`**, em caso de erro da API REST do meta-leads-core a SDK lança `MetaLeadsApiError` com `status` e `body` parseados.
 
 ---
 
@@ -144,6 +204,9 @@ import {
 ---
 
 ## Tratamento de erros
+
+- **`FacebookSDK`:** trate pelo campo `success`; em `success: false`, use `error` (e opcionalmente `details`).
+- **`MetaLeadsClient`:** importe e use em `catch`:
 
 ```typescript
 import {
