@@ -1,0 +1,57 @@
+{
+  "name": "facebook-leads-sdk",
+  "version": "1.0.0",
+  "description": "TypeScript SDK for meta-leads-core — Meta Lead Ads webhooks, OAuth-backed API, and CRM dispatch without hand-rolling HTTP",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build",
+    "prepare": "node -e \"const fs=require('fs'); if(fs.existsSync('src')){require('child_process').execSync('npm run build',{stdio:'inherit'})}\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  },
+  "keywords": [
+    "meta",
+    "facebook",
+    "lead-ads",
+    "leads",
+    "crm",
+    "sdk",
+    "webhook",
+    "meta-leads-core"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CaioRutka/facebook-leads-sdk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/CaioRutka/facebook-leads-sdk/issues"
+  },
+  "homepage": "https://github.com/CaioRutka/facebook-leads-sdk#readme",
+  "publishConfig": {
+    "access": "public"
+  }
+}
