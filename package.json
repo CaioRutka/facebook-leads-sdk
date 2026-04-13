@@ -22,12 +22,15 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run test && npm run build",
     "prepare": "node -e \"const fs=require('fs'); if(fs.existsSync('src')){require('child_process').execSync('npm run build',{stdio:'inherit'})}\""
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.9"
   },
   "keywords": [
     "meta",
